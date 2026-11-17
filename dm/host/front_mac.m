@@ -26,6 +26,7 @@
 #include "dm_input.h"
 #include "stick_deadzone.h"
 #include "front.h"
+#include "front_kbm_mac.h"
 #include "hle.h"
 #include "pad_slots.h"
 #include "input_map.h"
@@ -58,6 +59,7 @@ static void merge_rumble_to(void (*sink)(const dm_haptic_state *));
 static CAMetalLayer *g_layer;
 static key_map g_keys;         // keyboard bindings (DM_KEYMAP, input_map.h)
 static key_state g_key_state;  // per-physical-key held state (input_map.h)
+static uint64_t g_kbm_btn;     // the buttons the keyboard and mouse layout's keys hold (front_kbm_mac.m), with DM_KBM=1 in place of g_key_state
 static front_mac_input g_in = {.key = 1, .kbd_on = 1, .pad_on = 1};   // main thread: keyboard/mouse vs. controller routing across focus, minimize and modals (front_mac_input.h)
 static int g_focus_keep;   // keep Horizon FocusState InFocus when the window resigns key
 
@@ -444,7 +446,8 @@ static int kbd_slot_join(const void *owner, const char *name);
 static void push(void) {
     int32_t lx, ly, rx, ry;
     key_state_sticks(g_key_state.held, &lx, &ly, &rx, &ry);
-    uint64_t btn = key_state_buttons(g_key_state.held);
+    uint64_t btn = key_state_buttons(g_key_state.held) | g_kbm_btn;
+    kbm_input(&btn, &lx, &ly, &rx, &ry);   // keyboard and mouse controls (front_kbm_mac.m)
     if (g_kbd_sep) {
         if (g_kbd_slot >= 0) dm_pad_set_player(g_kbd_slot, btn, lx, ly, rx, ry);
     } else {
@@ -472,6 +475,7 @@ static void on_key(NSEvent *e, int down) {
         }
         return;
     }
+    if (kbm_key(c, down)) return;   // the keyboard and mouse layout (front_kbm_mac.m)
     if (!key_state_event(&g_key_state, &g_keys, c, down, (e.modifierFlags & NSEventModifierFlagShift) != 0)) return;
     if (g_kbd_sep && g_kbd_slot < 0 && (!kbd_hid_should_join(down, g_key_state.held) || (g_kbd_slot = kbd_slot_join(&g_kbd_owner, "keyboard")) < 0)) return;
     if (down) cursor_hide_for_input();
@@ -723,6 +727,7 @@ static void pads_reread(void) {
 }
 static void hq_close(void);
 static void kbd_release(void) {
+    kbm_release(); g_kbm_btn = 0;   // lets go of the mouse and the aim mode (front_kbm_mac.m)
     key_state_clear(&g_key_state); push();
     kbd_hid_release();
     if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }
@@ -2663,6 +2668,7 @@ void front_run(void (*guest)(void)) {
                 if (conn) hq_log_setting(); }];
         dm_haptics_apple_init();
         pads_start();
+        kbm_start(win, &g_kbm_btn, &g_in.kbd_on, push);   // keyboard and mouse controls, on the build whose patch turns the camera by the mouse (DM_KBM=1)
         [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {
             if (e.window != win) return e;   // Only swallow keys for the game window; other windows such as the software keyboard input box receive typing as usual
             if (e.type == NSEventTypeFlagsChanged) {   // Shift, Control and Option come only as flagsChanged: as keys of DM_KEYMAP (input_map.h), not pressed with ⌘ held (⌘⇧K)

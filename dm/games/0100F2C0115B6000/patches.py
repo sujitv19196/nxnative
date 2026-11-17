@@ -582,3 +582,14 @@ BINDING = [
      'checked': '1.4.3 main: all six functions located uniquely and rewritten byte-identical to the former fingerprinted rule; 1.0.0 main (different interval-based timing object): '
                 'fails closed cleanly with no state page; 1.4.2\'s nine sites and x25/s9 fade registers verified against PR #793 disassembly and synthetic image tests'},
 ]
+
+# Keyboard and mouse controls on the Mac (DM_KBM=1; kbm_patches.py, in a file of its own): the mouse camera's stubs patch fixed addresses found on 1.4.3, so they are that
+# build's STUBS, placed after the frame step MATCH_FRAME_STEP installs (their state is at +0x800 in its state page); without a frame step there is no page, and no stubs
+def kbm_stubs(ctx):
+    if not ctx.state: return
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location('kbm_patches_0100F2C0115B6000', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'kbm_patches.py'))
+    assert spec and spec.loader, 'kbm_patches.py beside patches.py'
+    kbm = importlib.util.module_from_spec(spec); spec.loader.exec_module(kbm)
+    kbm.mouse_camera(ctx)
+STUBS = {'277178b7dba1b6d4949a84778d4abc58': kbm_stubs}   # 1.4.3 main
